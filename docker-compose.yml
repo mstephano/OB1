@@ -1,0 +1,73 @@
+services:
+  db:
+    image: ${SUPABASE_DB_IMAGE:-supabase/postgres:17.6.1.101}
+    container_name: ob1-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${POSTGRES_PORT:-54322}:5432"
+    volumes:
+      - ob1_db_data:/var/lib/postgresql/data
+      - ./docker/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rest:
+    image: postgrest/postgrest:v12.2.8
+    container_name: ob1-rest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: service_role
+      PGRST_SERVER_PORT: 3000
+      PGRST_OPENAPI_SERVER_PROXY_URI: http://localhost:${REST_PORT:-54321}
+    ports:
+      - "${REST_PORT:-54321}:3000"
+
+  swagger-ui:
+    image: swaggerapi/swagger-ui:v5.17.14
+    container_name: ob1-swagger-ui
+    restart: unless-stopped
+    depends_on:
+      - rest
+    environment:
+      SWAGGER_JSON_URL: http://localhost:${REST_PORT:-54321}/
+      BASE_URL: /
+    ports:
+      - "${SWAGGER_PORT:-54323}:8080"
+
+  open-brain-mcp:
+    image: denoland/deno:2.2.12
+    container_name: ob1-mcp
+    restart: unless-stopped
+    depends_on:
+      - rest
+    working_dir: /app
+    command:
+      - run
+      - --no-lock
+      - --allow-net
+      - --allow-env
+      - server/index.ts
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:-http://rest:3000}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-local-dev-key}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      MCP_ACCESS_KEY: ${MCP_ACCESS_KEY:-change-me-local-mcp-key}
+    volumes:
+      - ./:/app:ro
+    ports:
+      - "${MCP_PORT:-54324}:8000"
+
+volumes:
+  ob1_db_data:

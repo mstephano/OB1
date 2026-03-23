@@ -1,0 +1,32 @@
+-- Step 2.3: SQL: Semantic search function
+
+CREATE OR REPLACE FUNCTION match_thoughts(
+  query_embedding vector(1536),
+  match_threshold float DEFAULT 0.7,
+  match_count int DEFAULT 10,
+  filter jsonb DEFAULT '{}'::jsonb
+)
+RETURNS TABLE (
+  id uuid,
+  content text,
+  metadata jsonb,
+  similarity float,
+  created_at timestamptz
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    t.id,
+    t.content,
+    t.metadata,
+    1 - (t.embedding <=> query_embedding) AS similarity,
+    t.created_at
+  FROM thoughts t
+  WHERE 1 - (t.embedding <=> query_embedding) > match_threshold
+    AND (filter = '{}'::jsonb OR t.metadata @> filter)
+  ORDER BY t.embedding <=> query_embedding
+  LIMIT match_count;
+END;
+$$;
